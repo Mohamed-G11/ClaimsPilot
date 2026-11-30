@@ -371,8 +371,7 @@ async function send() {
   if (state.sending) return;
   state.sending = true;
   goto("#/envoi");
-  show($("#send-error"), "");
-  $("#send-error").hidden = true;
+  $("#send-error").hidden = true;      // not show(): it would erase the box's content
   $("#steps").hidden = false;
   ["photos", "description", "contrat", "decision"].forEach((s) => setStep(s, ""));
   $("#sending-title").textContent = "Envoi de votre déclaration…";
