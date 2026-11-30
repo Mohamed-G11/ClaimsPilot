@@ -195,6 +195,7 @@ Read the files in this order. Each line says what the file does.
 **5. The user interface (Wiem)**
 
 18. `ui/app.py` — Streamlit page: form, call to `POST /claims`, display of the decision and its reasons.
+- `webapp/index.html`, `webapp/styles.css`, `webapp/app.js` — customer web app (mine), served at `/app`: screens, look (all colors and spacing are CSS variables), behaviour (Entries 24 and 26).
 
 **6. Platform (how it is tested, packaged and tracked)**
 
@@ -1725,6 +1726,53 @@ Found while reviewing the screenshots, and fixed (`1d0ffe0`): the result first l
 1. **Camera on a phone over plain HTTP:** some mobile browsers open the camera only on a secure page (`https://`), and `http://192.168.x.x:8000` is not one. The gallery button always works. For the demo: test on your phone first, or serve over HTTPS (a reverse proxy with a certificate). Not done.
 2. **Uploaded photos are kept** in `data/uploads/` with no cleanup (personal data). Add a retention rule (e.g. delete after N days)?
 3. The 4 "steps" on the sending screen are timed, not real progress (the API answers once). OK for the demo, or should the API stream progress?
+
+---
+
+## Entry 26 — Redesign of the customer web app (look only), and a retry bug fixed
+
+**Date:** 2026-11-30 · **Branch:** `feat/webapp-redesign` (from `main` `59173c4`) · not pushed · **Commits:** `0ab809a` (redesign), `572c5af` (fix), then screenshots + this entry
+**Goal:** a "modern insurance" look, a layout made for a laptop, same screens, same French text, same behaviour. No framework, no CDN, no external font.
+
+### Files, in order
+
+1. `webapp/styles.css` (rewritten): every color, spacing and radius is a variable at the top. Navy = main color, teal = accent, green / red / orange only on decision badges and history pills (so error messages are now navy). Phone first; from **900 px** a wider layout: white panels, two-column choices, big photo buttons.
+2. `webapp/index.html`: shield icon next to "ClaimsPilot", a stepper (Contrat, Photos, Description), navy `theme-color`.
+3. `webapp/app.js`: the stepper follows the route; icons on the result card titles; "Clauses citées" and "Dommages détectés" are wrapped in a row (side by side on a laptop).
+4. `mlops/webapp_screenshots.py`: now saves `-phone` (390 x 844) and `-laptop` (1440 x 900) files. The phone run sends one real claim; the laptop run replays that answer in the browser.
+5. `README.md` (web app section) and `docs/screenshots/web-app/` (20 files, the 10 old ones removed).
+6. `webapp/app.js` (fix, own commit): see below.
+
+### The bug found (it was already on `main`)
+
+`send()` called `show($("#send-error"), "")`. `show()` sets `textContent`, which **deletes all children** of an element. The error box lost its message paragraph and both buttons, so after a failed upload there was no message and no "Réessayer". Fix: only set `hidden = true`.
+
+### Concepts
+
+- **CSS variable:** `--teal: #0f766e;` once, then `var(--teal)` everywhere: one line changes the whole app.
+- **Media query:** `@media (min-width: 900px) { ... }` applies rules only on wide screens, so one HTML page serves phone and laptop.
+- **`textContent`:** setting it replaces everything inside an element with plain text. Use it on the element that holds the text, not on its container.
+
+### Check
+
+- Docker stack (GPU override). The existing `claimspilot-api:full` image was **not rebuilt**: a temporary compose override mounted `./webapp` into it, and was removed afterwards.
+- Real claim: **Acceptée**, 18.4 s on the final run (3 real claims in total while redoing the screenshots).
+- Simulated answers: rejected and human-review badges, send error then retry, result after reload, history, 5-photo limit, back button, focus outline; no sideways scroll at 360 to 1440 px; stepper from 900 px; no page error; requests only to `localhost`.
+- `ruff` clean, **277 passed**.
+
+### Commands
+
+```
+docker compose build api          # the image must be rebuilt to contain the new web app
+docker compose up -d
+python -m mlops.webapp_screenshots
+```
+
+### Open questions for Mohamed
+
+1. **Dark theme:** the app already followed the phone's dark mode; it is kept, in navy. Your brief says "light background": remove the dark block in `styles.css` if you want light only. Screenshots are in light mode.
+2. **Merge order:** Entry 25 is on `feat/api-nlp-llm`, not on `main` yet. Expect a conflict at the end of this file: keep both entries, 25 first.
+3. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
 
 ---
 
