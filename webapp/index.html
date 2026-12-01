@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1f4fd8">
+  <meta name="theme-color" content="#14284b">
   <meta name="description" content="Déclarez un sinistre auto en quelques minutes.">
   <title>ClaimsPilot – Déclaration de sinistre</title>
   <link rel="stylesheet" href="styles.css">
@@ -13,9 +13,19 @@
     <button class="icon-button" id="back" type="button" aria-label="Retour" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
-    <a class="brand" href="#/">ClaimsPilot</a>
+    <a class="brand" href="#/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 7.8-8 9-4.6-1.2-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/></svg>
+      ClaimsPilot
+    </a>
     <span class="step-count" id="step-count" aria-live="polite"></span>
   </header>
+
+  <!-- the three form steps, shown on wide screens -->
+  <ol class="stepper" id="stepper" hidden>
+    <li><span>Contrat</span></li>
+    <li><span>Photos</span></li>
+    <li><span>Description</span></li>
+  </ol>
 
   <main id="app">
     <!-- a) Accueil -->

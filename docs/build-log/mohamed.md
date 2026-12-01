@@ -195,6 +195,7 @@ Read the files in this order. Each line says what the file does.
 **5. The user interface (Wiem)**
 
 18. `ui/app.py` — Streamlit page: form, call to `POST /claims`, display of the decision and its reasons.
+- `webapp/index.html`, `webapp/styles.css`, `webapp/app.js` — customer web app (mine), served at `/app`: screens, look (all colors and spacing are CSS variables), behaviour (Entries 24 and 26).
 
 **6. Platform (how it is tested, packaged and tracked)**
 
@@ -1756,6 +1757,59 @@ Claim `NLPLLM-1`, AXA-TR, dataset door photo, text "porte endomage":
 
 1. The 30 s timeout is for a loaded model. If the NLP and policy agents ever use different models, Ollama must swap them and the first call can exceed 30 s (then the keyword fallback is used silently). Today both use qwen2.5:7b.
 2. Hend's own NLP tests and her evaluation numbers were made with `qwen2.5:3b`; they should be re-run with 7b.
+
+---
+
+## Entry 26 — Redesign of the customer web app (look only), and a retry bug fixed
+
+**Date:** 2026-11-30 · **Branch:** `feat/webapp-redesign` (from `main` `59173c4`) · not pushed · **Commits:** `0ab809a` (redesign), `572c5af` (fix), then screenshots + this entry
+**Goal:** a "modern insurance" look, a layout made for a laptop, same screens, same French text, same behaviour. No framework, no CDN, no external font.
+
+### Files, in order
+
+1. `webapp/styles.css` (rewritten): every color, spacing and radius is a variable at the top. Navy = main color, teal = accent, green / red / orange only on decision badges and history pills (so error messages are now navy). Phone first; from **900 px** a wider layout: white panels, two-column choices, big photo buttons.
+2. `webapp/index.html`: shield icon next to "ClaimsPilot", a stepper (Contrat, Photos, Description), navy `theme-color`.
+3. `webapp/app.js`: the stepper follows the route; icons on the result card titles; "Clauses citées" and "Dommages détectés" are wrapped in a row (side by side on a laptop).
+4. `mlops/webapp_screenshots.py`: now saves `-phone` (390 x 844) and `-laptop` (1440 x 900) files. The phone run sends one real claim; the laptop run replays that answer in the browser.
+5. `README.md` (web app section) and `docs/screenshots/web-app/` (20 files, the 10 old ones removed).
+6. `webapp/app.js` (fix, own commit): see below.
+
+### The bug found (it was already on `main`)
+
+`send()` called `show($("#send-error"), "")`. `show()` sets `textContent`, which **deletes all children** of an element. The error box lost its message paragraph and both buttons, so after a failed upload there was no message and no "Réessayer". Fix: only set `hidden = true`.
+
+### Concepts
+
+- **CSS variable:** `--teal: #0f766e;` once, then `var(--teal)` everywhere: one line changes the whole app.
+- **Media query:** `@media (min-width: 900px) { ... }` applies rules only on wide screens, so one HTML page serves phone and laptop.
+- **`textContent`:** setting it replaces everything inside an element with plain text. Use it on the element that holds the text, not on its container.
+
+### Check
+
+- Docker stack (GPU override). The existing `claimspilot-api:full` image was **not rebuilt**: a temporary compose override mounted `./webapp` into it, and was removed afterwards.
+- Real claim: **Acceptée**, 18.4 s on the final run (3 real claims in total while redoing the screenshots).
+- Simulated answers: rejected and human-review badges, send error then retry, result after reload, history, 5-photo limit, back button, focus outline; no sideways scroll at 360 to 1440 px; stepper from 900 px; no page error; requests only to `localhost`.
+- `ruff` clean, **277 passed**.
+
+### Commands
+
+```
+docker compose build api          # the image must be rebuilt to contain the new web app
+docker compose up -d
+python -m mlops.webapp_screenshots
+```
+
+### Open questions for Mohamed
+
+1. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
+
+### Follow-up (2026-12-01): light theme only
+
+- Mohamed's decision: no dark mode. On a computer set to dark, the main buttons turned pale lavender (`--primary: #b9ccf2`).
+- `webapp/styles.css`: the `prefers-color-scheme: dark` block and its variables are removed; `color-scheme: only light` also asks the browser not to darken the page or its form controls.
+- Check: with the browser emulating light and then dark, home and contract screens are identical pixel for pixel. Active buttons: navy with white text (14.6:1, 11.3:1 on hover) or white with navy text (14.6:1). Disabled buttons stay grey (4.4:1).
+- `api` image rebuilt (GPU override). Screenshots retaken with one real claim (**Acceptée**, 25.5 s).
+- Concept: **`color-scheme`** tells the browser which themes a page supports; `only light` means "do not apply a dark one".
 
 ---
 

@@ -222,6 +222,21 @@ function toEntry(analysis) {
   };
 }
 
+// Card title icons (static SVG paths, decorative).
+const ICONS = {
+  reasons: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  contract: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  clauses: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  damages: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+};
+
+function cardTitle(icon, text) {
+  const title = el("h2");
+  title.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;  // static icon
+  title.append(text);
+  return title;
+}
+
 function renderResult(entry) {
   const box = $("#result");
   box.replaceChildren();
@@ -234,13 +249,16 @@ function renderResult(entry) {
 
   if (entry.reasons.length && entry.decision !== "approve") {
     box.append(el("div", { class: "card" },
-      el("h2", {}, entry.decision === "reject" ? "Pourquoi ?" : "Pourquoi un conseiller ?"),
+      cardTitle("reasons", entry.decision === "reject" ? "Pourquoi ?" : "Pourquoi un conseiller ?"),
       el("ul", {}, entry.reasons.map((r) => el("li", {}, r)))));
   }
   if (entry.explanation) {
-    box.append(el("div", { class: "card" }, el("h2", {}, "Ce que dit votre contrat"),
+    box.append(el("div", { class: "card" }, cardTitle("contract", "Ce que dit votre contrat"),
                   el("p", {}, entry.explanation)));
   }
+  // Clauses and damages sit side by side on wide screens.
+  const row = el("div", { class: "card-row" });
+  box.append(row);
   if (entry.clauses.length) {
     // Clauses cited in the explanation first; the other evidence the agent checked
     // (often exclusion clauses) stays folded, so it does not look like a reason.
@@ -249,12 +267,12 @@ function renderResult(entry) {
     const others = entry.clauses.filter((c) => !shown.includes(c));
     const clause = (c) => el("details", { class: "clause" }, el("summary", {}, c.id),
                              el("p", {}, c.text));
-    box.append(el("div", { class: "card" }, el("h2", {}, "Clauses citées"), shown.map(clause),
+    row.append(el("div", { class: "card" }, cardTitle("clauses", "Clauses citées"), shown.map(clause),
       others.length ? el("details", { class: "more" },
         el("summary", {}, `Autres clauses vérifiées (${others.length})`), others.map(clause))
         : null));
   }
-  box.append(el("div", { class: "card" }, el("h2", {}, "Dommages détectés sur les photos"),
+  row.append(el("div", { class: "card" }, cardTitle("damages", "Dommages détectés sur les photos"),
     entry.damages.length
       ? el("ul", { class: "damages" }, entry.damages.map((d) => el("li", { class: "damage" },
           el("span", {}, `${PARTS[d.part] || d.part} – ${DAMAGE_TYPES[d.type] || d.type}`),
@@ -274,6 +292,13 @@ function showScreen(name) {
   document.querySelectorAll(".screen").forEach((s) => { s.hidden = s.dataset.screen !== name; });
   $("#back").hidden = name === "accueil" || name === "envoi";
   $("#step-count").textContent = STEP_SCREENS[name] ? `Étape ${STEP_SCREENS[name]} sur 3` : "";
+  const step = STEP_SCREENS[name];
+  $("#stepper").hidden = !step;
+  document.querySelectorAll("#stepper li").forEach((item, index) => {
+    item.className = index + 1 < step ? "done" : "";
+    if (index + 1 === step) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
   window.scrollTo(0, 0);
 }
 
@@ -346,8 +371,7 @@ async function send() {
   if (state.sending) return;
   state.sending = true;
   goto("#/envoi");
-  show($("#send-error"), "");
-  $("#send-error").hidden = true;
+  $("#send-error").hidden = true;      // not show(): it would erase the box's content
   $("#steps").hidden = false;
   ["photos", "description", "contrat", "decision"].forEach((s) => setStep(s, ""));
   $("#sending-title").textContent = "Envoi de votre déclaration…";

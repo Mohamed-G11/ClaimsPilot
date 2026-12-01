@@ -213,9 +213,9 @@ The trace output is the decision, confidence and status, and `Decision.trace_id`
 - Keys: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` in `.env` (see `.env.example`); docker compose passes them to `api`.
 - Optional and safe: no library or no keys = no tracing, and the pipeline runs exactly as before. Langfuse errors are ignored. `CLAIMSPILOT_TRACING=0` turns it off. Tests never call Langfuse (`tests/conftest.py`).
 
-## Web app (customer, mobile)
+## Web app (customer, phone and laptop)
 
-A small mobile web app for customers, in French, served by the API at **`/app`** (plain HTML, CSS and JavaScript in `webapp/`, no build step). Screens: home, contract (insurer + formula), photos (camera or gallery, 1 to 5), description, sending (waits for `/ready`), result (decision badge, explanation, cited clauses, detected damages), and a history of past claims kept in the browser (`localStorage`, only on that device). Wiem's Streamlit page (`ui/`) stays the claims handler's view.
+A small web app for customers (one column on a phone, a wider layout with a stepper above 900 px), in French, served by the API at **`/app`** (plain HTML, CSS and JavaScript in `webapp/`, no build step). Screens: home, contract (insurer + formula), photos (camera or gallery, 1 to 5), description, sending (waits for `/ready`), result (decision badge, explanation, cited clauses, detected damages), and a history of past claims kept in the browser (`localStorage`, only on that device). Wiem's Streamlit page (`ui/`) stays the claims handler's view.
 
 It calls `GET /claims/options` (contracts and limits) and `POST /claims/upload` (multipart: 1–5 JPEG/PNG photos, `text`, `policy_id`, `language`). The upload saves the photos in `data/uploads/<claim_id>/` and runs the same pipeline as `/claims/analyze`. Photo size limit: `CLAIMSPILOT_MAX_PHOTO_MB` (default 10).
 
@@ -229,7 +229,7 @@ It calls `GET /claims/options` (contracts and limits) and `POST /claims/upload` 
 
 The phone camera button uses `capture="environment"`; some browsers only open the camera on a secure page (`https://`). If the camera does not open, the "Choisir dans la galerie" button still works with photos already taken.
 
-Screenshots (390 × 844): `docs/screenshots/web-app/`. To regenerate them: `pip install playwright==1.65.2`, `python -m playwright install chromium`, then `python -m mlops.webapp_screenshots` (sends one real claim).
+Screenshots (phone 390 × 844 and laptop 1440 × 900): `docs/screenshots/web-app/`. To regenerate them: `pip install playwright==1.65.2`, `python -m playwright install chromium`, then `python -m mlops.webapp_screenshots` (sends one real claim).
 
 ## Team workflow
 

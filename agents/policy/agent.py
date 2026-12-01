@@ -12,7 +12,7 @@ Text and photos must agree (the rules decide, the LLM only explains):
    - no cause in the text -> the guarantee is deduced from the damages.
 4. Retrieval: clauses of the guarantee + its exclusions, as evidence.
 5. Formula check: covered = the formula includes a guarantee paying this cause.
-6. Generation: Phi-3.5-mini (Ollama) writes the answer in French from the claim
+6. Generation: qwen2.5:7b (Ollama) writes the answer in French from the claim
    and the clauses. If it contradicts the rule -> covered=None. If Ollama is
    unreachable or too slow -> template answer. `model_version` says which.
 """
