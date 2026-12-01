@@ -26,3 +26,15 @@ Next:
 - Push, open the PRs, build the Docker images, run the evaluation with Phi-3.5.
 - Answer the open questions at the end of the build log (flood and vandalism guarantees, theft claims always going to human review).
 - Langfuse tracing, Evidently.
+
+## 2026-11-24 — Sprint 4
+Done: the API now uses the NLP LLM method, selectable with `NLP_METHOD` (`llm` by default, `keywords`); NLP model set to qwen2.5:7b with a 30 s timeout (`agents/nlp/config.yaml`, Hend's file).
+Metrics: 282 tests passed, ruff clean; one real claim on Docker approved with all agents real (build log entry 25, no MLflow run).
+Blocked by: nothing.
+Next: re-run Hend's NLP tests and evaluation with qwen2.5:7b.
+
+## 2026-11-30 — Sprint 4
+Done: new look for the customer web app (laptop layout with stepper, phone unchanged in structure); fixed the send-error screen that lost its retry button; new phone and laptop screenshots.
+Metrics: 277 tests passed, ruff clean (no model run, no MLflow run).
+Blocked by: nothing.
+Next: test on a real phone, open the PR.
