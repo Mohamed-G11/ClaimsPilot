@@ -1,7 +1,7 @@
 /* ClaimsPilot customer web app: "modern insurance" look.
  * Phone first (one column); wider layout from 900px. System fonts and inline icons only,
  * so the app works offline. All colors, spacing and radii are the variables below.
- * Green / red / orange are reserved for the decision badges. */
+ * Light theme only. Green / red / orange are reserved for the decision badges. */
 :root {
   /* brand */
   --navy: #14284b;
@@ -67,36 +67,8 @@
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto,
     "Helvetica Neue", Arial, sans-serif;
 
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1322;
-    --surface: #131e33;
-    --text: #e8edf7;
-    --heading: #f4f7fd;
-    --muted: #a8b4cc;
-    --border: #28364f;
-    --border-strong: #6b7a99;
-    --primary: #b9ccf2;
-    --primary-hover: #d3e0fa;
-    --primary-text: #0b1322;
-    --accent: #4fd1c5;
-    --accent-soft: #10312f;
-    --accent-text: #06201d;
-    --disabled-bg: #1d2940;
-    --disabled-text: #8592ab;
-    --topbar-bg: #101c34;
-    --green: #5fd897;
-    --green-soft: #12301f;
-    --red: #ff9088;
-    --red-soft: #3a1714;
-    --orange: #ffb766;
-    --orange-soft: #3a2610;
-    --shadow: none;
-    --shadow-hover: none;
-  }
+  /* light theme only, whatever the system or browser setting */
+  color-scheme: only light;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

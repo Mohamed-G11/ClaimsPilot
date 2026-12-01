@@ -1801,8 +1801,15 @@ python -m mlops.webapp_screenshots
 
 ### Open questions for Mohamed
 
-1. **Dark theme:** the app already followed the phone's dark mode; it is kept, in navy. Your brief says "light background": remove the dark block in `styles.css` if you want light only. Screenshots are in light mode.
-2. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
+1. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
+
+### Follow-up (2026-12-01): light theme only
+
+- Mohamed's decision: no dark mode. On a computer set to dark, the main buttons turned pale lavender (`--primary: #b9ccf2`).
+- `webapp/styles.css`: the `prefers-color-scheme: dark` block and its variables are removed; `color-scheme: only light` also asks the browser not to darken the page or its form controls.
+- Check: with the browser emulating light and then dark, home and contract screens are identical pixel for pixel. Active buttons: navy with white text (14.6:1, 11.3:1 on hover) or white with navy text (14.6:1). Disabled buttons stay grey (4.4:1).
+- `api` image rebuilt (GPU override). Screenshots retaken with one real claim (**Acceptée**, 25.5 s).
+- Concept: **`color-scheme`** tells the browser which themes a page supports; `only light` means "do not apply a dark one".
 
 ---
 
