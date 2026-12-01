@@ -1729,6 +1729,37 @@ Found while reviewing the screenshots, and fixed (`1d0ffe0`): the result first l
 
 ---
 
+## Entry 25 — The API now uses Hend's NLP LLM (`NLP_METHOD`)
+
+**Date:** 2026-11-24 · **Branch:** `feat/api-nlp-llm` (from `main`) · not pushed
+**Problem:** `api/pipeline.py` called `agents.nlp.agent.run(claim, vision)`, and `run()` defaults to `method="keywords"`, so the NLP LLM was never used in the API.
+
+### Files, in order
+
+1. `api/pipeline.py`: new `nlp_method()` reads the env variable `NLP_METHOD` (`keywords` or `llm`, default `llm`, case-insensitive, empty = default). `nlp_real()` passes it to `run(..., method=...)`. An unknown value raises `ValueError`, so the pipeline uses the NLP stub and the claim goes to human review (same safety rule as any agent error).
+2. `docker-compose.yml` (api service): `NLP_METHOD: ${NLP_METHOD:-llm}`. `.env.example`: `NLP_METHOD=llm` with a comment.
+3. `agents/nlp/config.yaml` (**Hend's file**; Mohamed takes responsibility and informs her): `model: qwen2.5:3b` → `qwen2.5:7b` (same model as the policy agent, already loaded), `timeout_seconds: 150` → `30`.
+4. `tests/test_nlp_method.py` (new, 5 tests): default is `llm`; `keywords`, `LLM` and empty values are passed correctly; an unknown value raises. `tests/conftest.py`: `NLP_METHOD=keywords` before every test, so no test calls Ollama.
+
+### Concepts
+
+- If Ollama does not answer within the timeout, `extract_with_llm` returns `None` and Hend's agent uses the keyword rules; `model_version` then stays `nlp-keywords-v3`, which shows in the result which method really ran.
+
+### Check on the Docker stack (api image rebuilt, GPU override)
+
+Claim `NLPLLM-1`, AXA-TR, dataset door photo, text "porte endomage":
+- vision: door / dent 0.68, moderate;
+- NLP: `described_parts=["door"]`, `consistent`, score 1.0, `model_version=nlp-llm-qwen2.5:7b`;
+- decision: **approve**, confidence 0.6849, `agents` all real, decision via `langgraph`.
+- `ruff` clean, **282 passed**.
+
+### Open questions for Mohamed
+
+1. The 30 s timeout is for a loaded model. If the NLP and policy agents ever use different models, Ollama must swap them and the first call can exceed 30 s (then the keyword fallback is used silently). Today both use qwen2.5:7b.
+2. Hend's own NLP tests and her evaluation numbers were made with `qwen2.5:3b`; they should be re-run with 7b.
+
+---
+
 ## Entry 26 — Redesign of the customer web app (look only), and a retry bug fixed
 
 **Date:** 2026-11-30 · **Branch:** `feat/webapp-redesign` (from `main` `59173c4`) · not pushed · **Commits:** `0ab809a` (redesign), `572c5af` (fix), then screenshots + this entry
@@ -1771,8 +1802,7 @@ python -m mlops.webapp_screenshots
 ### Open questions for Mohamed
 
 1. **Dark theme:** the app already followed the phone's dark mode; it is kept, in navy. Your brief says "light background": remove the dark block in `styles.css` if you want light only. Screenshots are in light mode.
-2. **Merge order:** Entry 25 is on `feat/api-nlp-llm`, not on `main` yet. Expect a conflict at the end of this file: keep both entries, 25 first.
-3. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
+2. Real phone not tested (only Playwright's phone emulation in Chromium; Safari not tested).
 
 ---
 
