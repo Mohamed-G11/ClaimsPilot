@@ -151,6 +151,7 @@ export default function Declare({ onCancel, onDone }) {
         text: text.trim(),
         language,
         photos: photos.map((p) => p.uri),
+        photoSizes: photos.map((p) => ({ w: p.width, h: p.height })),
         analysis,
         review: null,
       });

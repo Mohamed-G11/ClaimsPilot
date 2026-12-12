@@ -2,8 +2,8 @@
 // technical details. In "review" mode it adds the handler's approve/reject panel.
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, IconTile, Pill, ProgressBar, SectionTitle, T } from '../components/ui';
 import { useI18n } from '../i18n';
@@ -35,9 +35,56 @@ function agentStatus(value = '') {
   return { label: value || '—', color: colors.muted, soft: '#EEF2F7' };
 }
 
+const PHOTO_HEIGHT = 340;
+
+// Draws the vision bboxes on the header photo (resizeMode "cover").
+// bbox = [x1, y1, x2, y2] in pixels, or normalised 0-1 (both handled).
+function DetectionBoxes({ uri, size, damages, lang, width, height }) {
+  const [natural, setNatural] = useState(size?.w && size?.h ? size : null);
+
+  useEffect(() => {
+    if (size?.w && size?.h) {
+      setNatural(size);
+      return;
+    }
+    Image.getSize(uri, (w, h) => setNatural({ w, h }), () => setNatural(null));
+  }, [uri, size]);
+
+  if (!natural || !width) return null;
+  const scale = Math.max(width / natural.w, height / natural.h);
+  const ox = (width - natural.w * scale) / 2;
+  const oy = (height - natural.h * scale) / 2;
+
+  return damages.map((dm, i) => {
+    const b = dm.bbox;
+    if (!Array.isArray(b) || b.length < 4) return null;
+    const normalised = b.every((v) => v <= 1.0001);
+    const [x1, y1, x2, y2] = normalised
+      ? [b[0] * natural.w, b[1] * natural.h, b[2] * natural.w, b[3] * natural.h]
+      : b;
+    const left = x1 * scale + ox;
+    const top = y1 * scale + oy;
+    return (
+      <View
+        key={i}
+        pointerEvents="none"
+        style={[styles.box, { left, top, width: (x2 - x1) * scale, height: (y2 - y1) * scale }]}
+      >
+        <View style={[styles.boxLabel, top < 26 ? { top: 2, left: 2 } : null]}>
+          <T w="semibold" size={11} color={colors.navy} style={{ lineHeight: 17 }} numberOfLines={1}>
+            {partLabel(dm.part, lang)} · {percent(dm.confidence)}
+          </T>
+        </View>
+      </View>
+    );
+  });
+}
+
 export default function Result({ item, onBack, mode = 'client', onReview }) {
   const insets = useSafeAreaInsets();
   const { lang, t } = useI18n();
+  const { width: screenWidth } = useWindowDimensions();
+  const [showBoxes, setShowBoxes] = useState(true);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [showTech, setShowTech] = useState(false);
   const [note, setNote] = useState('');
@@ -54,6 +101,8 @@ export default function Result({ item, onBack, mode = 'client', onReview }) {
   const clauses = Array.isArray(a.policy?.clauses) ? a.policy.clauses.slice(0, 3) : [];
   const photo = item.photos?.[photoIndex];
   const waiting = agentOutcome === 'human_review' && !item.review;
+  const singlePhoto = item.photos?.length === 1;
+  const canDrawBoxes = Boolean(photo) && singlePhoto && damages.length > 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -66,12 +115,29 @@ export default function Result({ item, onBack, mode = 'client', onReview }) {
               <Ionicons name="car-sport" size={120} color="rgba(255,255,255,0.3)" />
             </LinearGradient>
           )}
-          <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent']} style={styles.photoShade} />
+          {canDrawBoxes && showBoxes && (
+            <DetectionBoxes
+              uri={photo}
+              size={item.photoSizes?.[0]}
+              damages={damages}
+              lang={lang}
+              width={screenWidth}
+              height={PHOTO_HEIGHT}
+            />
+          )}
+          <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent']} style={styles.photoShade} pointerEvents="none" />
           <View style={[styles.photoBar, { top: insets.top + 8 }]}>
             <Pressable onPress={onBack} style={styles.back} hitSlop={8}>
               <Ionicons name="chevron-back" size={24} color="#fff" />
             </Pressable>
-            {mode === 'review' && <Pill label={t('result.handlerBadge')} icon="briefcase" color="#fff" bg="rgba(0,0,0,0.35)" />}
+            <View style={styles.photoActions}>
+              {mode === 'review' && <Pill label={t('result.handlerBadge')} icon="briefcase" color="#fff" bg="rgba(0,0,0,0.35)" />}
+              {canDrawBoxes && (
+                <Pressable onPress={() => setShowBoxes(!showBoxes)} style={styles.back} hitSlop={8}>
+                  <Ionicons name={showBoxes ? 'scan' : 'scan-outline'} size={22} color={showBoxes ? colors.accent : '#fff'} />
+                </Pressable>
+              )}
+            </View>
           </View>
         </View>
 
@@ -125,7 +191,20 @@ export default function Result({ item, onBack, mode = 'client', onReview }) {
             <Pill label={t('result.confidence', { v: percent(d.confidence) })} icon="analytics-outline" />
             <Pill label={policyInfo(item.policyId, lang).insurer} icon="shield-half-outline" />
             <Pill label={formatDate(item.date, false, lang)} icon="calendar-outline" />
+            {a.vision?.severity && (
+              <Pill
+                label={t('result.overallSeverity', { v: severityLabel(a.vision.severity, lang) })}
+                icon="speedometer-outline"
+                color={colors.review}
+                bg={colors.reviewSoft}
+              />
+            )}
           </View>
+          {damages.length > 0 && item.photos?.length > 1 && (
+            <T size={12} color={colors.muted} style={{ marginTop: 8 }}>
+              {t('result.boxesHint')}
+            </T>
+          )}
 
           <SectionTitle
             title={t('result.damages')}
@@ -292,10 +371,21 @@ export default function Result({ item, onBack, mode = 'client', onReview }) {
 }
 
 const styles = StyleSheet.create({
-  photoWrap: { height: 320, backgroundColor: colors.navy },
+  photoWrap: { height: PHOTO_HEIGHT, backgroundColor: colors.navy, overflow: 'hidden' },
   center: { alignItems: 'center', justifyContent: 'center' },
   photoShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
   photoBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  photoActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  box: { position: 'absolute', borderWidth: 2, borderColor: colors.accent, borderRadius: 6 },
+  boxLabel: {
+    position: 'absolute',
+    top: -22,
+    left: -2,
+    backgroundColor: colors.accent,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    maxWidth: 220,
+  },
   back: {
     width: 46,
     height: 46,
