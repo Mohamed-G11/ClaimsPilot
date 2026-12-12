@@ -1,23 +1,57 @@
 // Handler space (human-in-the-loop): claims the Decision agent sent to human review.
+// Uses the API (GET /claims...) when available, otherwise the history stored on this phone.
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { fromRecord, getClaim, listClaims } from '../api';
 import { ClaimRow } from '../components/ClaimRow';
 import { EmptyState, GradientHeader, StatCard, T } from '../components/ui';
 import { useI18n } from '../i18n';
 import { outcomeOf } from '../labels';
 import { colors } from '../theme';
 
-export default function Review({ history, onOpen }) {
+const MAX_CLAIMS = 30;
+
+export default function Review({ history, onOpen, onOpenRemote }) {
   const { t } = useI18n();
   const [tab, setTab] = useState('todo');
-  const flagged = history.filter((i) => outcomeOf(i.analysis) === 'human_review');
+  const [remote, setRemote] = useState(null); // null = loading, false = API unavailable, [] = claims
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const summaries = await listClaims({ decision: 'human_review' });
+      const records = await Promise.all(
+        summaries.slice(0, MAX_CLAIMS).map((s) => getClaim(s.claim_id).catch(() => null)),
+      );
+      setRemote(records.filter(Boolean).map(fromRecord));
+    } catch {
+      setRemote(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function refresh() {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }
+
+  const serverMode = Array.isArray(remote);
+  const flagged = serverMode ? remote : history.filter((i) => outcomeOf(i.analysis) === 'human_review');
   const todo = flagged.filter((i) => !i.review);
   const done = flagged.filter((i) => i.review);
   const items = tab === 'todo' ? todo : done;
+  const open = (item) => (serverMode ? onOpenRemote(item) : onOpen(item.id));
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 140 }}>
+    <ScrollView
+      contentContainerStyle={{ paddingBottom: 140 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[colors.blue]} />}
+    >
       <GradientHeader eyebrow={t('review.eyebrow')} title={t('review.title')} icon="briefcase" />
 
       <View style={styles.body}>
@@ -27,6 +61,19 @@ export default function Review({ history, onOpen }) {
             {t('review.info')}
           </T>
         </View>
+
+        {remote !== null && (
+          <View style={[styles.mode, { backgroundColor: serverMode ? colors.approveSoft : colors.reviewSoft }]}>
+            <Ionicons
+              name={serverMode ? 'cloud-done-outline' : 'phone-portrait-outline'}
+              size={18}
+              color={serverMode ? colors.approve : colors.review}
+            />
+            <T size={12} style={{ flex: 1 }}>
+              {t(serverMode ? 'review.server' : 'review.local')}
+            </T>
+          </View>
+        )}
 
         <View style={styles.stats}>
           <StatCard dark icon="hourglass-outline" value={String(todo.length)} label={t('review.todo')} />
@@ -46,14 +93,16 @@ export default function Review({ history, onOpen }) {
           ))}
         </View>
 
-        {items.length === 0 ? (
+        {remote === null ? (
+          <ActivityIndicator style={{ marginTop: 24 }} color={colors.blue} />
+        ) : items.length === 0 ? (
           <EmptyState
             icon={tab === 'todo' ? 'checkmark-done-circle-outline' : 'file-tray-outline'}
             title={t(tab === 'todo' ? 'review.emptyTodo' : 'review.emptyDone')}
             text={t(tab === 'todo' ? 'review.emptyTodoText' : 'review.emptyDoneText')}
           />
         ) : (
-          items.map((item) => <ClaimRow key={item.id} item={item} onPress={() => onOpen(item.id)} />)
+          items.map((item) => <ClaimRow key={item.id} item={item} onPress={() => open(item)} />)
         )}
       </View>
     </ScrollView>
@@ -70,6 +119,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 14,
   },
+  mode: { flexDirection: 'row', gap: 8, alignItems: 'center', borderRadius: 14, padding: 10, marginTop: 10 },
   stats: { flexDirection: 'row', gap: 14, marginTop: 16 },
   segment: {
     flexDirection: 'row',

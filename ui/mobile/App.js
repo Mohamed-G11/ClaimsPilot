@@ -8,8 +8,9 @@ import {
 } from '@expo-google-fonts/poppins';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { fromRecord, getClaim, reviewClaim as sendReview } from './src/api';
 import { TabBar } from './src/components/ui';
 import { I18nProvider } from './src/i18n';
 import { outcomeOf } from './src/labels';
@@ -28,6 +29,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [stack, setStack] = useState([{ name: 'welcome' }]);
   const [tab, setTab] = useState('home');
+  const [remote, setRemote] = useState({}); // claims loaded from the API (handler space)
 
   useEffect(() => {
     loadHistory().then(setHistory);
@@ -66,10 +68,38 @@ export default function App() {
     setStack([{ name: 'tabs' }, { name: 'result', id: item.id, mode: 'client' }]);
   }
 
-  function reviewClaim(id, decision, note) {
-    updateHistory((h) =>
-      h.map((i) => (i.id === id ? { ...i, review: { decision, note, date: new Date().toISOString() } } : i)),
-    );
+  function setLocalReview(id, review) {
+    updateHistory((h) => h.map((i) => (i.id === id ? { ...i, review } : i)));
+  }
+
+  // Server claim -> POST /claims/{id}/review; local claim -> stored on the phone.
+  async function reviewClaim(id, decision, note) {
+    if (remote[id]) {
+      try {
+        const item = fromRecord(await sendReview(id, decision, note));
+        setRemote((r) => ({ ...r, [id]: item }));
+        setLocalReview(id, item.review);
+      } catch (e) {
+        Alert.alert('ClaimsPilot', e.message);
+      }
+      return;
+    }
+    setLocalReview(id, { decision, note, date: new Date().toISOString() });
+  }
+
+  function openRemote(item) {
+    setRemote((r) => ({ ...r, [item.id]: item }));
+    push({ name: 'result', id: item.id, mode: 'review', remote: true });
+  }
+
+  // Client side: pick up the handler's decision when the API has it.
+  function syncReview(id) {
+    getClaim(id)
+      .then((record) => {
+        const review = fromRecord(record).review;
+        if (review) updateHistory((h) => h.map((i) => (i.id === id && !i.review ? { ...i, review } : i)));
+      })
+      .catch(() => {});
   }
 
   if (!fontsLoaded) {
@@ -80,7 +110,10 @@ export default function App() {
     );
   }
 
-  const openClaim = (mode) => (id) => push({ name: 'result', id, mode });
+  const openClaim = (mode) => (id) => {
+    if (mode === 'client') syncReview(id);
+    push({ name: 'result', id, mode });
+  };
   const pending = history.filter((i) => outcomeOf(i.analysis) === 'human_review' && !i.review).length;
 
   let screen;
@@ -89,7 +122,7 @@ export default function App() {
   } else if (route.name === 'declare') {
     screen = <Declare onCancel={pop} onDone={addClaim} />;
   } else if (route.name === 'result') {
-    const item = history.find((i) => i.id === route.id);
+    const item = route.remote ? remote[route.id] : history.find((i) => i.id === route.id);
     screen = item ? (
       <Result item={item} mode={route.mode} onBack={pop} onReview={(d, note) => reviewClaim(item.id, d, note)} />
     ) : null;
@@ -107,7 +140,7 @@ export default function App() {
         {tab === 'history' && (
           <History history={history} onOpen={openClaim('client')} onClear={() => updateHistory(() => [])} />
         )}
-        {tab === 'review' && <Review history={history} onOpen={openClaim('review')} />}
+        {tab === 'review' && <Review history={history} onOpen={openClaim('review')} onOpenRemote={openRemote} />}
         {tab === 'agents' && <Agents onIntro={() => setStack([{ name: 'welcome' }])} />}
         <TabBar tab={tab} onTab={setTab} onScan={() => push({ name: 'declare' })} badge={pending} />
       </View>
