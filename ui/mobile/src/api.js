@@ -5,12 +5,15 @@ function errorMessage(body, status) {
   return typeof detail === 'string' ? detail : detail?.message ?? `Erreur ${status}`;
 }
 
-export async function getOptions() {
-  const response = await fetch(`${API_URL}/claims/options`);
+async function getJson(path) {
+  const response = await fetch(`${API_URL}${path}`);
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(errorMessage(body, response.status));
   return body;
 }
+
+export const getOptions = () => getJson('/claims/options');
+export const getHealth = () => getJson('/health');
 
 // Upload multipart via XMLHttpRequest: Expo's fetch does not accept
 // React Native file parts ({ uri, name, type }), XHR does.
@@ -33,7 +36,11 @@ export function uploadClaim({ photos, policyId, text, language }) {
     xhr.timeout = 180000; // 3 min: the pipeline can be slow on CPU
     xhr.onload = () => {
       let body = null;
-      try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // not JSON
+      }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else reject(new Error(errorMessage(body, xhr.status)));
     };
