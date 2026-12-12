@@ -75,7 +75,7 @@ def test_upload_saves_the_photos_and_runs_the_pipeline(uploads, seen_claims):
     assert claim.claim_id.startswith("WEB-") and body["decision"]["claim_id"] == claim.claim_id
     assert claim.text == "Collision sur un parking." and claim.policy_id == "AXA-TR"
     folder = uploads / claim.claim_id
-    assert sorted(p.name for p in folder.iterdir()) == ["photo_1.png", "photo_2.jpg"]
+    assert sorted(p.name for p in folder.iterdir()) == ["claim.json", "photo_1.png", "photo_2.jpg"]
     assert claim.photo_paths == [str((folder / "photo_1.png").resolve()),
                                  str((folder / "photo_2.jpg").resolve())]
     assert (folder / "photo_1.png").read_bytes() == png()
