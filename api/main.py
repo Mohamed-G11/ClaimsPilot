@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
-from api import upload, warmup
+from api import review, upload, warmup
 from api.pipeline import ClaimAnalysis, analyze_claim, process_claim
 from claimspilot.schemas import ClaimInput, Decision
 
@@ -20,6 +20,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="ClaimsPilot API", version=API_VERSION, lifespan=lifespan)
 app.include_router(upload.router)
+app.include_router(review.router)   
 
 # Customer web app (plain HTML/CSS/JS) at /app, same origin as the API (no CORS).
 # Mounted only when the folder exists (the light CI image does not copy it).
