@@ -153,6 +153,8 @@ const STRINGS = {
     'review.emptyTodoText': 'Tout est à jour. Bon travail !',
     'review.emptyDone': 'Aucun dossier traité',
     'review.emptyDoneText': 'Les dossiers validés ou refusés apparaîtront ici.',
+    'review.server': 'Synchronisé avec l’API : tous les téléphones voient les mêmes dossiers.',
+    'review.local': 'Mode local : l’API n’a pas encore les endpoints du gestionnaire. Dossiers de ce téléphone uniquement.',
 
     'agents.title': 'Agents IA',
     'agents.connecting': 'Connexion…',
@@ -326,6 +328,8 @@ const STRINGS = {
     'review.emptyTodoText': 'All caught up. Nice work!',
     'review.emptyDone': 'No reviewed claims',
     'review.emptyDoneText': 'Approved or rejected claims will appear here.',
+    'review.server': 'Synced with the API: every phone sees the same claims.',
+    'review.local': 'Local mode: the API has no handler endpoints yet. Claims from this phone only.',
 
     'agents.title': 'AI agents',
     'agents.connecting': 'Connecting…',
