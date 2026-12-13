@@ -36,7 +36,7 @@ Metrics: yolov8s-merged-e30 — test mAP50 = 0.385 (vs 0.337 for yolov8n-merged-
 Blocked by: none.
 Next: regenerate the example VisionResults with YOLOv8s; measure CPU inference time for the API; decision agent (LangGraph) in sprint 3.
 
- feat/decision-agent
+ 
 ## 2026-11-13 — Sprint 2 (decision agent, started early)
 Done: decision agent in agents/decision/: LangGraph graph vision → nlp → policy → decide with a shared state; run(claim, vision, nlp, policy) -> Decision (AGENTS.md contract) + process_claim() for the full chain (real agents or stubs); rules from api/pipeline.py decide() extended and configurable in config.yaml (reject if not covered; human_review if coverage unknown, inconsistent text, low NLP score, severe damage, no damage detected or low vision confidence; else approve), with clear Decision.reasons; stubs for NLP / policy + the vision examples; requirements-decision.txt (langgraph). Also measured vision CPU inference: ≈ 13 s at startup (load + warm-up), then 0.28 s per photo.
 Metrics: 16 decision tests (13 rule tests run in CI without LangGraph; 3 graph tests skipped when langgraph is not installed); 49 tests passing in the repo. Demo on the 3 vision examples: 001 → human_review (no damage), 002 → human_review (vision confidence 0.28), 003 → approve.
@@ -48,4 +48,9 @@ Done: Streamlit claims page in ui/app.py (AGENTS.md stretch): form with claim te
 Metrics: n/a (UI).
 Blocked by: real agents plugged into api/pipeline.py (Mohamed); the API takes photo paths, so uploads must be saved on the same machine or a shared docker volume (an upload endpoint could be added later).
 Next: sprint 2 checkpoint (Sunday); human-in-the-loop view for human_review claims if the team agrees.
-main
+
+## 2026-12-12 — Sprint 3 (mobile app)
+Done: native mobile app (React Native + Expo SDK 58) in ui/mobile/, tested on Android with Expo Go against the real API on the local network. Client space: welcome screen; home (stats, recent claims); 3-step claim wizard (photos from camera or gallery → description with suggestions and language → policy from GET /claims/options); animated analysis screen; result screen (decision, detected damages with confidence, detection boxes drawn from Damage.bbox, overall severity, policy coverage and clauses, reasons, technical details with real/stub status per agent and vision model version); history with search and filters. Handler space (human-in-the-loop): list of human_review claims, approve or reject with a comment, final decision shown to the client. Agents screen: live /health warm-up status and the 4-agent pipeline. FR/EN switch for the whole UI (Decision reasons translated in the app in FR mode). Uses the existing POST /claims/upload (multipart, sent with XMLHttpRequest because Expo's fetch rejects React Native file parts); no change to api/ or to the data contracts.
+Metrics: end-to-end test on a real photo: rear_bumper/dent detected at 0.83 with a correct box, text vs photos consistent (1.00), covered by art-4 → human_review only because the policy agent ran as a stub (Ollama not started). Vision model unchanged: yolov8s-merged-e30, test mAP50 = 0.385, MLflow run id cca12ea8faa14ca296938b96ee276c84.
+Blocked by: no API endpoints to list claims and store the handler's decision → history and handler decisions are kept on the phone only (AsyncStorage); Damage has no photo index → boxes are drawn only for single-photo claims.
+Next: ask Mohamed for a claims list endpoint and a review endpoint (store the human decision); run the demo with Ollama for real policy results; close the Streamlit PR (feat/ui-streamlit), now superseded by the web app and the mobile app.
