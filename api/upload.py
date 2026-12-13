@@ -20,6 +20,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
+from api import claims_store
 from api.pipeline import ClaimAnalysis, analyze_claim
 from claimspilot.schemas import ClaimInput
 
@@ -105,5 +106,8 @@ def upload_claim(photos: Annotated[list[UploadFile], File()],
         path = folder / f"photo_{number}.{extension}"
         path.write_bytes(content)
         paths.append(str(path.resolve()))
-    return analyze_claim(ClaimInput(claim_id=claim_id, photo_paths=paths, text=text.strip(),
-                                    policy_id=policy_id, language=language))
+        claim = ClaimInput(claim_id=claim_id, photo_paths=paths, text=text.strip(),
+                       policy_id=policy_id, language=language)
+    analysis = analyze_claim(claim)
+    claims_store.save(folder, claim, analysis)   # for the handler space (api/review.py)
+    return analysis
