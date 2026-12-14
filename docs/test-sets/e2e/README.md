@@ -4,7 +4,7 @@
 
 **Where the files go:**
 - the CSV: `data/e2e/demo_claims.csv` (git-ignored);
-- the photos: `data/uploads/e2e/`, mounted in the API container as `/app/data/uploads/e2e/`. You can also use dataset test photos (`/app/data/vision/car_dent_scratch_split/test/images/...`).
+- the photos: `data/e2e/photos/` (git-ignored). You can also use dataset test photos (`data/vision/car_dent_scratch_split/test/images/...`, after `dvc pull`).
 
 **Run** (the Docker stack must be running: `docker compose up -d`):
 
@@ -12,14 +12,16 @@
 python -m mlops.evaluate_e2e --claims data/e2e/demo_claims.csv
 ```
 
-The script sends each claim to `POST /claims/analyze`. It records the decision, the decision status, the seconds, the Langfuse trace id and whether the decision matches `expected_decision`. Results go to `data/e2e/e2e_results.json` and to MLflow (`claimspilot-decision`, tag `eval=e2e`). Add `--no-mlflow` for a quick try.
+The script reads the photos from disk and sends each claim to `POST /claims/upload`, like the web app. The API gives the claim its own `WEB-` id and saves it in `data/uploads/<WEB- id>/claim.json`, so evaluated claims also feed the monitoring report (`python -m mlops.monitoring`). With Docker, the API image must be recent enough to save claims (`docker compose build api`). All photos are checked first: if one is missing, nothing is sent.
+
+It records both ids, the decision, the decision status, the seconds, the Langfuse trace id and whether the decision matches `expected_decision`. Results go to `data/e2e/e2e_results.json` and to MLflow (`claimspilot-decision`, tag `eval=e2e`). Add `--no-mlflow` for a quick try.
 
 ## Columns
 
 | Column | Content |
 |---|---|
-| `claim_id` | unique id, e.g. `DEMO-01` (it also names the Langfuse trace) |
-| `photo_paths` | one or more photo paths **as the API container sees them**, separated by `\|` |
+| `claim_id` | unique id of the row, e.g. `DEMO-01`. The results keep it next to the API's `WEB-` id (which names the Langfuse trace) |
+| `photo_paths` | 1 to 5 JPEG or PNG files, paths **relative to the repo root** with `/`, separated by `\|` |
 | `text` | the customer's description |
 | `policy_id` | `AXA-TR`, `AXA-TIERS`, `SANLAM-TR`, `SANLAM-TIERS` |
 | `language` | `fr`, `en` or `ar` |

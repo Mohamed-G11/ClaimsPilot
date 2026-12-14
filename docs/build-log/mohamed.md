@@ -1854,6 +1854,42 @@ python -m mlops.monitoring --root <folder>      # default data/uploads/
 
 ---
 
+## Entry 28 — The end-to-end evaluation goes through `/claims/upload`
+
+**Date:** 2026-12-14 · **Branch:** `feat/monitoring` · not pushed
+**Goal:** every evaluated claim is also saved as `claim.json`, so that monitoring has data.
+
+### Files, in order
+
+1. `mlops/evaluate_e2e.py`: reads the photos from disk and sends each claim as multipart to `POST /claims/upload`. `photo_paths` are relative to the repo root; all are checked before the first claim is sent. The results hold the CSV `claim_id` and the API's `api_claim_id`.
+2. `tests/mlops/test_evaluate_e2e.py`: fake multipart API, plus one test against the real routes (stub pipeline) that checks `claim.json` is saved and readable by monitoring.
+3. `docs/test-sets/e2e/README.md`, `template.csv`, `dry_run.csv`: new path format.
+
+### Concept
+
+- **Multipart upload:** the request carries the photo bytes themselves plus the form fields, as a browser does. Before, it carried only paths that the API had to find on its own disk. Example: `data/e2e/photos/x.jpg` is read by the script and sent; the API saves it as `photo_1.jpg`.
+
+### Things that change
+
+- The Langfuse trace is now named with the `WEB-` id, not the CSV id.
+- The API's upload limits apply: 1 to 5 photos, JPEG or PNG, 10 MB each.
+- CSV files with `/app/...` paths are refused: rewrite them (`data/e2e/demo_claims.csv`, if you have one).
+
+### Commands
+
+```
+docker compose build api      # the image must save claims
+docker compose up -d
+python -m mlops.evaluate_e2e --claims data/e2e/demo_claims.csv
+python -m mlops.monitoring
+```
+
+### Results
+
+- Not run against the real API: tests only.
+
+---
+
 ## New issues found in teammates' code on Nov 16 (I changed nothing)
 
 **Wiem — vision, UI**

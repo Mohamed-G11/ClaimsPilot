@@ -1,10 +1,18 @@
 """End-to-end evaluation script with a FAKE API (httpx.MockTransport): no server, no model."""
 import json
+from email import message_from_bytes
+from email.policy import default
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from mlops import evaluate_e2e
+from api import claims_store, pipeline, upload
+from api.main import app
+from claimspilot.schemas import ClaimInput
+from mlops import evaluate_e2e, monitoring
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64          # JPEG signature, content not decoded
 
 HEADER = "claim_id,photo_paths,text,policy_id,language,expected_decision,written_by\n"
 
@@ -15,9 +23,32 @@ def write_csv(tmp_path, rows: str):
     return path
 
 
-def fake_api(decisions: dict, fail: set = frozenset(), not_ready: int = 0):
-    """/health ok; /ready 503 `not_ready` times then 200; /claims/analyze answers
-    decisions[claim_id] (500 for ids in `fail`)."""
+@pytest.fixture(autouse=True)
+def photos(tmp_path, monkeypatch):
+    """Small fake photos; the temporary folder plays the repo root."""
+    monkeypatch.setattr(evaluate_e2e, "REPO_ROOT", tmp_path)
+    for name in ("a.jpg", "b.jpg", "c.jpg", "d.jpg"):
+        (tmp_path / name).write_bytes(JPEG)
+
+
+def form(request: httpx.Request) -> dict:
+    """The multipart body as {field: value, "photos": [file names]}."""
+    message = message_from_bytes(b"Content-Type: " + request.headers["content-type"].encode()
+                                 + b"\r\n\r\n" + request.read(), policy=default)
+    fields = {"photos": []}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name == "photos":
+            assert part.get_payload(decode=True) == JPEG
+            fields["photos"].append(part.get_filename())
+        else:
+            fields[name] = part.get_payload(decode=True).decode("utf-8")
+    return fields
+
+
+def fake_api(decisions: list, fail: set = frozenset(), not_ready: int = 0):
+    """/health ok; /ready 503 `not_ready` times then 200; the n-th call of
+    /claims/upload answers decisions[n] (500 when n is in `fail`)."""
     sent = []
     ready_calls = []
 
@@ -29,13 +60,14 @@ def fake_api(decisions: dict, fail: set = frozenset(), not_ready: int = 0):
             if len(ready_calls) <= not_ready:
                 return httpx.Response(503, json={"ready": False, "warmup": {"llm": "running"}})
             return httpx.Response(200, json={"ready": True, "warmup": {}, "failed": []})
-        claim = json.loads(request.content)
-        sent.append(claim)
-        if claim["claim_id"] in fail:
+        assert request.url.path == "/claims/upload"
+        number = len(sent)
+        sent.append(form(request))
+        if number in fail:
             return httpx.Response(500, json={"detail": "boom"})
-        decision = decisions[claim["claim_id"]]
         return httpx.Response(200, json={
-            "decision": {"claim_id": claim["claim_id"], "decision": decision, "confidence": 0.8,
+            "decision": {"claim_id": f"WEB-{number}", "decision": decisions[number],
+                         "confidence": 0.8,
                          "reasons": [], "trace_id": "t" * 32},
             "agents": {"vision": "real", "nlp": "real", "policy": "real",
                        "decision": "langgraph"},
@@ -50,7 +82,7 @@ ROWS = ("D1,a.jpg|b.jpg,Collision,AXA-TR,fr,approve,Wiem\n"
 
 
 def test_scores_only_claims_with_an_expected_decision(tmp_path):
-    transport, sent = fake_api({"D1": "approve", "D2": "human_review", "D3": "approve"})
+    transport, sent = fake_api(["approve", "human_review", "approve"])
     out = tmp_path / "results.json"
     report = evaluate_e2e.main(["--claims", str(write_csv(tmp_path, ROWS)), "--output", str(out),
                                 "--no-mlflow"], transport=transport)
@@ -61,16 +93,18 @@ def test_scores_only_claims_with_an_expected_decision(tmp_path):
     rows = {r["claim_id"]: r for r in report["rows"]}
     assert rows["D3"]["match"] is None                       # run, not scored
     assert rows["D1"]["decision_status"] == "langgraph" and rows["D1"]["trace_id"] == "t" * 32
-    assert sent[0]["photo_paths"] == ["a.jpg", "b.jpg"]      # "|" separates photos
+    assert sent[0] == {"photos": ["a.jpg", "b.jpg"], "policy_id": "AXA-TR",   # "|" separates
+                       "text": "Collision", "language": "fr"}
+    assert rows["D1"]["claim_id"] == "D1" and rows["D1"]["api_claim_id"] == "WEB-0"
     assert json.loads(out.read_text(encoding="utf-8"))["metrics"]["n_scored"] == 2
 
 
 def test_an_api_error_is_recorded_and_counts_as_wrong(tmp_path):
-    transport, _ = fake_api({"D2": "reject", "D3": "approve"}, fail={"D1"})
+    transport, _ = fake_api([None, "reject", "approve"], fail={0})
     report = evaluate_e2e.main(["--claims", str(write_csv(tmp_path, ROWS)), "--output",
                                 str(tmp_path / "r.json"), "--no-mlflow"], transport=transport)
     d1 = report["rows"][0]
-    assert d1["decision"] is None and d1["match"] is False and "HTTPStatusError" in d1["error"]
+    assert d1["decision"] is None and d1["match"] is False and "HTTP 500" in d1["error"] and "boom" in d1["error"]
     assert report["metrics"]["n_errors"] == 1
 
 
@@ -103,7 +137,7 @@ def test_api_down_stops_with_a_clear_message(tmp_path):
 
 def test_waits_for_ready_before_the_first_claim(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate_e2e.time, "sleep", lambda seconds: None)
-    transport, sent = fake_api({"D1": "approve", "D2": "reject", "D3": "approve"}, not_ready=2)
+    transport, sent = fake_api(["approve", "reject", "approve"], not_ready=2)
     report = evaluate_e2e.main(["--claims", str(write_csv(tmp_path, ROWS)), "--output",
                                 str(tmp_path / "r.json"), "--no-mlflow"], transport=transport)
     assert report["metrics"]["n_claims"] == 3 and len(sent) == 3
@@ -111,7 +145,7 @@ def test_waits_for_ready_before_the_first_claim(tmp_path, monkeypatch):
 
 def test_not_ready_in_time_stops_without_sending_claims(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate_e2e.time, "sleep", lambda seconds: None)
-    transport, sent = fake_api({}, not_ready=10**6)
+    transport, sent = fake_api([], not_ready=10**6)
     with pytest.raises(SystemExit, match="not ready after 0 s"):
         evaluate_e2e.main(["--claims", str(write_csv(tmp_path, ROWS)), "--ready-timeout", "0",
                            "--no-mlflow"], transport=transport)
@@ -124,9 +158,8 @@ def test_api_without_ready_endpoint_falls_back_to_health(tmp_path):
             return httpx.Response(404, json={"detail": "Not Found"})
         if request.url.path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        claim = json.loads(request.content)
         return httpx.Response(200, json={
-            "decision": {"claim_id": claim["claim_id"], "decision": "approve", "confidence": 0.9,
+            "decision": {"claim_id": "WEB-1", "decision": "approve", "confidence": 0.9,
                          "reasons": [], "trace_id": None},
             "agents": {"decision": "langgraph"}})
 
@@ -134,3 +167,37 @@ def test_api_without_ready_endpoint_falls_back_to_health(tmp_path):
                                 str(tmp_path / "r.json"), "--no-mlflow"],
                                transport=httpx.MockTransport(handler))
     assert report["metrics"]["n_claims"] == 3
+
+
+@pytest.mark.parametrize(("path", "message"), [
+    ("missing.jpg", "D2: photo not found"),
+    ("/app/data/x.jpg", "D2: /app/data/x.jpg is not relative to the repo root"),
+])
+def test_a_bad_photo_path_stops_before_anything_is_sent(tmp_path, path, message):
+    transport, sent = fake_api(["approve", "approve"])
+    rows = f"D1,a.jpg,t,AXA-TR,fr,,W\nD2,b.jpg|{path},t,AXA-TR,fr,,W\n"
+    with pytest.raises(SystemExit, match=message):
+        evaluate_e2e.main(["--claims", str(write_csv(tmp_path, rows)), "--no-mlflow"],
+                          transport=transport)
+    assert sent == []
+
+
+def test_evaluated_claims_are_saved_for_monitoring(tmp_path, monkeypatch):
+    """Against the real API routes, with the pipeline replaced by stubs."""
+    def fake_analyze(claim: ClaimInput):
+        vision = pipeline.vision_stub(claim)
+        nlp, policy = pipeline.nlp_stub(claim, vision), pipeline.policy_stub(claim, vision)
+        decision, how = pipeline.make_decision(claim, vision, nlp, policy, stubs=[])
+        return pipeline.ClaimAnalysis(vision=vision, nlp=nlp, policy=policy, decision=decision,
+                                      agents={"decision": how})
+
+    monkeypatch.setattr(upload, "analyze_claim", fake_analyze)
+    monkeypatch.setenv("CLAIMSPILOT_UPLOADS_DIR", str(tmp_path / "uploads"))
+    claims = evaluate_e2e.load_claims(write_csv(tmp_path, ROWS))
+    rows = evaluate_e2e.evaluate(claims, TestClient(app))["rows"]
+
+    assert [row["error"] for row in rows] == [None] * 3
+    saved = claims_store.load(tmp_path / "uploads", rows[0]["api_claim_id"])
+    assert saved["claim_id"].startswith("WEB-") and saved["photos"] == ["photo_1.jpg",
+                                                                        "photo_2.jpg"]
+    assert len(monitoring.load_table(tmp_path / "uploads")) == 3

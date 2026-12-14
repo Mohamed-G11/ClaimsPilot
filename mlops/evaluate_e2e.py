@@ -5,20 +5,26 @@ Usage (the API must be running, e.g. `docker compose up -d`):
     python -m mlops.evaluate_e2e --claims <file.csv> --api-url http://localhost:8000 --no-mlflow
 
 CSV columns (one claim per row, written by a human — see docs/test-sets/e2e/README.md):
-    claim_id           unique id (it also names the Langfuse trace)
-    photo_paths        one or more paths separated by "|", as the API sees them
-                       (Docker: /app/data/uploads/... or /app/data/vision/.../test/images/...)
+    claim_id           unique id of the row; the API gives the claim its own WEB- id
+    photo_paths        one or more photo files separated by "|", relative to the repo root
+                       (data/e2e/photos/x.jpg, data/vision/.../test/images/x.jpg)
     text               the claim text
     policy_id          e.g. AXA-TR, SANLAM-TIERS
     language           fr, en or ar
     expected_decision  approve, reject or human_review — EMPTY = run but not scored
     written_by         who wrote the claim and its expected decision
 
+Each claim is sent to POST /claims/upload (multipart, like the web app), so the API
+also saves it as data/uploads/<WEB- id>/claim.json for monitoring (mlops/monitoring.py).
+The photos are read from disk by this script; all of them are checked before anything
+is sent.
+
 Before the first claim, the script waits until GET /ready answers 200 (all the
 API's warm-ups finished), so the first claim does not queue behind the model
 loading (--ready-timeout, default 600 s). An API without /ready: /health only.
 
-For each claim: decision, confidence, decision status string (agents["decision"]),
+For each claim: CSV claim_id, API claim_id (the WEB- id, which also names the Langfuse
+trace), decision, confidence, decision status string (agents["decision"]),
 each agent's status, seconds, Langfuse trace id, and whether it matches
 expected_decision. Results go to a JSON file and to MLflow (experiment
 claimspilot-decision, tag eval=e2e) when credentials exist.
@@ -39,6 +45,7 @@ COLUMNS = ["claim_id", "photo_paths", "text", "policy_id", "language", "expected
            "written_by"]
 DECISIONS = ("approve", "reject", "human_review")
 EXPERIMENT = "claimspilot-decision"
+REPO_ROOT = tracking.REPO_ROOT    # photo_paths are relative to it
 DEFAULT_OUTPUT = tracking.REPO_ROOT / "data/e2e/e2e_results.json"
 TIMEOUT_SECONDS = 600            # the first claim after a cold start can take minutes
 READY_POLL_SECONDS = 5
@@ -67,26 +74,53 @@ def load_claims(path: Path) -> list[dict]:
     return rows
 
 
-def to_payload(row: dict) -> dict:
-    """One CSV row -> the ClaimInput JSON of the API."""
-    return {"claim_id": row["claim_id"],
-            "photo_paths": [p.strip() for p in row["photo_paths"].split("|") if p.strip()],
-            "text": row["text"], "policy_id": row["policy_id"],
+def photo_paths(row: dict) -> list[str]:
+    return [p.strip() for p in row["photo_paths"].split("|") if p.strip()]
+
+
+def check_photos(claims: list[dict]) -> None:
+    """Every photo must be a file under the repo root. Raises ValueError listing all
+    the problems, so that nothing is sent when one claim cannot be."""
+    problems = []
+    for row in claims:
+        for path in photo_paths(row):
+            if Path(path).anchor:                      # "/app/...", "C:/..."
+                problems.append(f"{row['claim_id']}: {path} is not relative to the repo root")
+            elif not (REPO_ROOT / path).is_file():
+                problems.append(f"{row['claim_id']}: photo not found: {REPO_ROOT / path}")
+    if problems:
+        raise ValueError("\n".join(problems) + "\nphoto_paths are relative to the repo root; "
+                         "dataset photos come with `dvc pull`.")
+
+
+def to_upload(row: dict) -> tuple[dict, list]:
+    """One CSV row -> the form fields and photo files of POST /claims/upload."""
+    data = {"policy_id": row["policy_id"], "text": row["text"],
             "language": row["language"] or "fr"}
+    files = []
+    for path in photo_paths(row):
+        mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
+        files.append(("photos", (Path(path).name, (REPO_ROOT / path).read_bytes(), mime)))
+    return data, files
 
 
 def run_claim(client: httpx.Client, row: dict) -> dict:
-    """Send one claim to POST /claims/analyze and record the result."""
+    """Send one claim to POST /claims/upload and record the result."""
     expected = row["expected_decision"] or None
-    result = {"claim_id": row["claim_id"], "written_by": row["written_by"],
-              "expected_decision": expected, "decision": None, "confidence": None,
-              "decision_status": None, "agents": None, "trace_id": None, "error": None}
+    result = {"claim_id": row["claim_id"], "api_claim_id": None,
+              "written_by": row["written_by"], "expected_decision": expected,
+              "decision": None, "confidence": None, "decision_status": None, "agents": None,
+              "trace_id": None, "error": None}
+    data, files = to_upload(row)
     start = time.perf_counter()
     try:
-        response = client.post("/claims/analyze", json=to_payload(row), timeout=TIMEOUT_SECONDS)
-        response.raise_for_status()
+        response = client.post("/claims/upload", data=data, files=files,
+                               timeout=TIMEOUT_SECONDS)
+        if response.is_error:       # keep the API's error code and message
+            raise ValueError(f"HTTP {response.status_code}: {response.text}")
         body = response.json()
-        result.update(decision=body["decision"]["decision"],
+        result.update(api_claim_id=body["decision"]["claim_id"],
+                      decision=body["decision"]["decision"],
                       confidence=body["decision"]["confidence"],
                       decision_status=body["agents"].get("decision"),
                       agents=body["agents"], trace_id=body["decision"].get("trace_id"))
@@ -176,6 +210,10 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     args = parser.parse_args(argv)
 
     claims = load_claims(args.claims)
+    try:
+        check_photos(claims)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     with httpx.Client(base_url=args.api_url, transport=transport) as client:
         try:
             wait_until_ready(client, args.ready_timeout)
@@ -187,7 +225,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
 
     for r in report["rows"]:
         mark = {True: "ok  ", False: "FAIL", None: "-   "}[r["match"]]
-        print(f"{mark} {r['claim_id']:14} expected={r['expected_decision']!s:12} "
+        print(f"{mark} {r['claim_id']:14} {r['api_claim_id'] or '-':14} expected={r['expected_decision']!s:12} "
               f"got={r['decision']!s:12} status={r['decision_status']!s:24} "
               f"{r['seconds']:7.1f}s trace={r['trace_id']} {r['error'] or ''}")
     print(json.dumps(report["metrics"], indent=2))
