@@ -1,5 +1,62 @@
 # NLP final validation — 2026-12-14
 
+## Follow-up — runtime and dataset audit
+
+Ollama was reachable and listed `qwen2.5:7b` (model ID prefix
+`845dbda0ea48`, 4.7 GB on disk). At inspection the machine had 8.42 GB total
+RAM, 0.57 GB available and 13.9 GB free disk. `ollama ps` subsequently showed
+the loaded model using 5.2 GB, 95% CPU / 5% GPU, with a 4096-token context.
+Ollama's server log for the earlier 30-second request shows the client closed
+the connection while the model was still loading, HTTP 499; no model response
+was available for JSON parsing. The application catches the timeout and uses
+keywords. This establishes a load-time timeout for that attempt, not a JSON
+validation failure.
+
+A second attempt used the actual NLP agent and Vision example 003 with an
+in-process-only 240-second timeout; production configuration stayed at 30
+seconds. Ollama logged model load in 145.37 seconds, then a cancelled generation
+and HTTP 500 at four minutes. The agent returned `nlp-keywords-v3` after 248.46
+seconds, so this was fallback, not Qwen inference. The shell supplied accented
+text incorrectly on that attempt, making its extracted parts unsuitable for
+assessing French extraction. These observations point to severe memory and CPU
+constraints; they do not establish what a completed Qwen JSON response would
+contain. No Qwen accuracy or successful real-Qwen integration is claimed.
+
+A further warm-model attempt used Vision example 002 and ASCII English text
+`My headlight is broken.`, with a temporary 180-second timeout. After 189.39
+seconds, the agent returned `headlight / consistent / 1.0` with model version
+`nlp-keywords-v3`: fallback again. Ollama recorded HTTP 500 at three minutes,
+cancelled generation, and 165 total tokens for a 161-token prompt. Thus no
+complete response was available to inspect for JSON compliance. The model was
+unloaded after the test. Both saved Vision artifacts were passed to the real
+NLP agent, but neither attempt proves Qwen extraction succeeded.
+
+The older team plan (`docs/test-sets/nlp-heldout/README.md` and Mohamed's build
+log) requests three files, at least 120 cases, 40 per class and 15 from each
+teammate. Hend's later validator change `a70599d` enforces two teammate files,
+60 total, 20 per class and 30 per teammate; her progress calls this revised.
+No team approval resolving the conflict was found. Confirm the intended standard
+with the team before modifying the validator or freezing data.
+
+The pre-existing `data/nlp/heldout_test.csv` draft contains 13 cases (6/3/4
+consistent/inconsistent/uncertain), not teammate-approved, and its authorship
+is unverified. The file is separate from the 220-row development dataset; no
+exact normalized description matches were found, but paraphrase or scenario
+leakage has not been ruled out. It is an exploratory draft, not an independent
+held-out set. Keyword-v3 on these 13 cases produced accuracy 12/13 (0.9231),
+macro F1 0.8963, and part extraction micro precision 0.9286, recall 1.0 and
+F1 0.9630. Consistent / inconsistent / uncertain F1: 1.0000 / 0.8000 / 0.8889.
+Local temporary MLflow run `fc39d1a5c3354b4e87aa598e830f53fb` is not a shared
+DagsHub run. It used the evaluator's `development` label to avoid describing
+this unreviewed draft as held out. This tiny result is not a generalization claim.
+
+Pre-existing uncommitted work was inspected and preserved: BERT fine-tuning,
+adapter, Colab bundle and their tests are a separate untrained experiment;
+draft CSVs and empty teammate files require authorship/label review; the
+10-case LLM CSV and evaluator backup are existing artifacts. None is required
+for the final integration follow-up, so none is included in the commit. The
+existing Hend progress note about the untrained experiment remains uncommitted.
+
 ## Vision integration
 
 `tests/nlp/test_agent.py::test_run_with_vision_examples` reads the three
