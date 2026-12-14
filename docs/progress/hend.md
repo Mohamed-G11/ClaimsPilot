@@ -1,5 +1,16 @@
 # Sprint 2 Progress Report - Hend Zitouni
 
+## 2026-12-14 — Sprint 4
+Done: checked Vision example contracts and synthetic Vision–NLP–decision cases;
+documented a pending partial-overlap proposal and held-out readiness in
+`agents/nlp/FINAL_VALIDATION.md`. Preserved existing experimental work.
+Metrics: keyword-v3 synthetic development macro F1 0.9380 and extraction micro
+F1 1.0000; local temporary MLflow run `a29f4d59b3184a628ae038c0626a418a`.
+Blocked by: missing independent teammate claims; live qwen2.5:7b call fell back
+to keywords; held-out requirements differ between documentation and validator.
+Next: agree on the held-out and overlap rules, collect reviewed claims, and
+repeat live Qwen validation.
+
 ## Role
 
 NLP Agent Development and Evaluation - ClaimsPilot
