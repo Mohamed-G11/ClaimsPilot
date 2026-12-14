@@ -38,3 +38,9 @@ Done: new look for the customer web app (laptop layout with stepper, phone uncha
 Metrics: 277 tests passed, ruff clean (no model run, no MLflow run).
 Blocked by: nothing.
 Next: test on a real phone, open the PR.
+
+## 2026-12-14 — Sprint 4
+Done: drift monitoring script (Evidently) on the saved claims, with tests (`python -m mlops.monitoring`); the end-to-end evaluation now goes through `/claims/upload`, so evaluated claims are saved.
+Metrics: none yet, no report run (no saved claim; no MLflow run).
+Blocked by: no saved claims.
+Next: send the end-to-end claims through `/claims/upload`, then run the first report.

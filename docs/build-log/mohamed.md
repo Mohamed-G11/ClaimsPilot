@@ -200,6 +200,7 @@ Read the files in this order. Each line says what the file does.
 **6. Platform (how it is tested, packaged and tracked)**
 
 19. `mlops/tracking.py` — the shared MLflow helper: the four required tags (`owner`, `git_commit`, `data_version`, `sprint`) and `start_run()`.
+- `mlops/monitoring.py` — drift report (Evidently) on the claims saved in `data/uploads/`: reference set vs current set (Entry 27).
 20. `mlops/check_mlflow_connection.py` — logs one tiny run to check your `.env` credentials.
 21. `tests/` — `test_health.py`, `test_schemas.py`, `test_claims.py` (routes, agent fallback, stub safety rule, decision agent and its rules fallback), `test_pipeline_e2e.py` (HTTP → real agent code with fake model / index / LLM), `tests/policy/` (settings, chunking, index, rules, agent, evaluate), `tests/mlops/`, and the teammates' `tests/vision/`, `tests/nlp/`.
 22. `requirements*.txt` — `requirements.txt` (API + pyyaml for the decision rules), `-dev` (tests, lint, DVC, MLflow: CI), `-policy`, `-vision`, `-decision` (LangGraph), `-ui` (heavy, installed only when needed), `-docker` (runtime of the real agents, for the full image).
@@ -1810,6 +1811,82 @@ python -m mlops.webapp_screenshots
 - Check: with the browser emulating light and then dark, home and contract screens are identical pixel for pixel. Active buttons: navy with white text (14.6:1, 11.3:1 on hover) or white with navy text (14.6:1). Disabled buttons stay grey (4.4:1).
 - `api` image rebuilt (GPU override). Screenshots retaken with one real claim (**Acceptée**, 25.5 s).
 - Concept: **`color-scheme`** tells the browser which themes a page supports; `only light` means "do not apply a dark one".
+
+---
+
+## Entry 27 — Drift monitoring with Evidently (code only, no report yet)
+
+**Date:** 2026-12-14 · **Branch:** `feat/monitoring` (from `main` `6ad8834`) · not pushed
+**Goal:** compare older claims with newer ones and say whether the traffic changed.
+
+### Files, in order
+
+1. `mlops/monitoring.py`: reads every `data/uploads/<id>/claim.json` into one table (one row per claim, no claim text, no photo), splits it into a reference and a current set, runs Evidently's data drift preset, writes `reports/monitoring/drift_report.html` and `summary.json`, and logs the numbers to MLflow (`claimspilot-decision`, tag `eval=monitoring`).
+2. `requirements-monitoring.txt`: `evidently==0.7.23` and `pandas==2.3.3`.
+3. `tests/mlops/test_monitoring.py`: small fake `claim.json` files, no model call.
+4. `.gitignore`: `reports/`.
+
+### Concepts
+
+- **Reference / current:** the reference is "normal" traffic, the current set is what is checked against it. Example: 5 % of human reviews in the reference and 60 % in the current set is a change to look at.
+- **Drift test:** for each column, a statistical test asks whether both sets could come from the same distribution. The dataset is flagged when at least half of the tested columns drifted.
+- **Fallback rate:** share of claims where the LLM was not used (`nlp_keywords_rate`, `policy_template_rate`) or an agent was replaced by a stub (`stub_rate`).
+- Drift says the traffic changed, not that the decisions are wrong.
+
+### Commands
+
+```
+pip install -r requirements-monitoring.txt
+python -m mlops.monitoring                      # older half = reference
+python -m mlops.monitoring --split 2026-12-10   # or by date
+python -m mlops.monitoring --root <folder>      # default data/uploads/
+```
+
+### Results
+
+- No report was run: there is no saved claim yet (`data/uploads/` had 20 folders with photos and no `claim.json`). Decided by Mohamed: no synthetic claims.
+- Evidently 0.7.23 does not import with pandas 3: the venv went from pandas 3.1.0 to 2.3.3.
+- CI does not install Evidently, so the two report tests are skipped there.
+
+### Open questions for Mohamed
+
+1. The split is by share of the oldest claims or by date. With few claims (under 30 per set) the tests are weak: the script warns, and refuses under 5.
+
+---
+
+## Entry 28 — The end-to-end evaluation goes through `/claims/upload`
+
+**Date:** 2026-12-14 · **Branch:** `feat/monitoring` · not pushed
+**Goal:** every evaluated claim is also saved as `claim.json`, so that monitoring has data.
+
+### Files, in order
+
+1. `mlops/evaluate_e2e.py`: reads the photos from disk and sends each claim as multipart to `POST /claims/upload`. `photo_paths` are relative to the repo root; all are checked before the first claim is sent. The results hold the CSV `claim_id` and the API's `api_claim_id`.
+2. `tests/mlops/test_evaluate_e2e.py`: fake multipart API, plus one test against the real routes (stub pipeline) that checks `claim.json` is saved and readable by monitoring.
+3. `docs/test-sets/e2e/README.md`, `template.csv`, `dry_run.csv`: new path format.
+
+### Concept
+
+- **Multipart upload:** the request carries the photo bytes themselves plus the form fields, as a browser does. Before, it carried only paths that the API had to find on its own disk. Example: `data/e2e/photos/x.jpg` is read by the script and sent; the API saves it as `photo_1.jpg`.
+
+### Things that change
+
+- The Langfuse trace is now named with the `WEB-` id, not the CSV id.
+- The API's upload limits apply: 1 to 5 photos, JPEG or PNG, 10 MB each.
+- CSV files with `/app/...` paths are refused: rewrite them (`data/e2e/demo_claims.csv`, if you have one).
+
+### Commands
+
+```
+docker compose build api      # the image must save claims
+docker compose up -d
+python -m mlops.evaluate_e2e --claims data/e2e/demo_claims.csv
+python -m mlops.monitoring
+```
+
+### Results
+
+- Not run against the real API: tests only.
 
 ---
 

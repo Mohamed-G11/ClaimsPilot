@@ -1,0 +1,4 @@
+# Drift monitoring (Mohamed): python -m mlops.monitoring
+# NOT in CI (the report tests are skipped there). Install: pip install -r requirements-monitoring.txt
+evidently==0.7.23
+pandas==2.3.3   # evidently 0.7.23 fails to import with pandas 3

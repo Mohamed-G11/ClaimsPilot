@@ -232,3 +232,6 @@ data/ollama/
 
 # end-to-end evaluation: demo claims and results (written by people / by the script)
 data/e2e/
+
+# drift monitoring reports (python -m mlops.monitoring)
+reports/
