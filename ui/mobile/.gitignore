@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# from the Expo template, not part of the app
+AGENTS.md
+.claude/
+LICENSE
