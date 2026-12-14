@@ -1,5 +1,18 @@
 # Sprint 2 Progress Report - Hend Zitouni
 
+## 2026-12-14 — Sprint 4 follow-up
+Done: investigated Qwen loading and fallback; audited held-out requirements
+and existing drafts; prepared four NLP slides and Tunisian speaker notes in
+`agents/nlp/PRESENTATION.md`. The earlier untrained BERT experiment remains
+local and uncommitted; it is not part of this submission.
+Metrics: keyword-v3 scored 12/13, macro F1 0.8963, extraction micro F1 0.9630
+on an unreviewed 13-case draft, local MLflow run
+`fc39d1a5c3354b4e87aa598e830f53fb`. This is not an independent held-out result.
+Blocked by: resource-limited Qwen inference; missing approved independent data;
+conflicting 60/120-case held-out specifications and pending overlap approval.
+Next: agree on the test-set standard and labels, collect reviewed claims, and
+validate Qwen on hardware able to finish inference within the desired timeout.
+
 ## 2026-12-14 — Sprint 4
 Done: checked Vision example contracts and synthetic Vision–NLP–decision cases;
 documented a pending partial-overlap proposal and held-out readiness in
