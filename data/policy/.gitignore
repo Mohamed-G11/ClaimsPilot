@@ -2,3 +2,5 @@
 /processed
 /eval_claims.csv
 /eval_results.json
+/ragas_results.json
+/ragas_results_limit.json

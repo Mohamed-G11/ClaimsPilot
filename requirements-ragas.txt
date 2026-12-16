@@ -1,0 +1,9 @@
+# RAGAS evaluation of the policy agent (python -m mlops.evaluate_ragas), Mohamed.
+# Local only: NOT installed in CI and NOT in the Docker images.
+# Install: pip install -r requirements-ragas.txt
+# In a venv that already has langgraph, pip may upgrade langgraph and langchain-core;
+# to keep them as they are, add: -c <file with their current versions>
+-r requirements-policy.txt
+ragas==0.4.4
+langchain-ollama==1.2.0
+langchain-huggingface==1.3.0
