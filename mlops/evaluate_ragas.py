@@ -8,13 +8,24 @@ Usage (Ollama must answer on http://localhost:11434 with qwen2.5:7b):
 The policy agent is not run again: its clause ids and answers are read from
 data/policy/eval_results.json, written by `python -m agents.policy.evaluate`.
 
+For an answer written by the LLM, `retrieved_contexts` is what the LLM received,
+rebuilt with agents.policy.generation.build_prompt():
+- first item: the prompt up to the clauses (instructions with the rules' decision,
+  claim text, damages, cause, contract, formula, included guarantees, guarantees
+  that can cover the claim);
+- then one item per clause, as written in the prompt: "[clause_id] title : text[:700]",
+  where text is the indexed document ("title. text").
+The rebuild uses the current code and config: it is only exact if they have not
+changed since the policy evaluation was run.
+
 Metrics
 - id_based_context_precision / id_based_context_recall: returned clause ids against
   `expected_clauses`, on every claim that has expected clauses (no LLM).
 - faithfulness: share of the statements of the answer that the judge can infer from
-  the returned clause texts. Only on answers written by the LLM.
-- answer_relevancy (RAGAS ResponseRelevancy): similarity between the claim text and a
-  question the judge writes back from the answer. Only on answers written by the LLM.
+  what the LLM received. Only on answers written by the LLM.
+- answer_relevancy (RAGAS ResponseRelevancy): similarity between the question ("Ce
+  sinistre est-il couvert par mon contrat ... ?" + the claim text) and a question the
+  judge writes back from the answer. Only on answers written by the LLM.
 
 Results go to data/policy/ragas_results.json and to MLflow (experiment
 claimspilot-policy, tag eval=ragas) when credentials exist. With --limit they go to
@@ -32,6 +43,8 @@ import statistics
 import time
 from pathlib import Path
 
+from agents.policy import agent, generation, rules
+from agents.policy.evaluate import to_inputs
 from agents.policy.settings import CONFIG, REPO_ROOT, data_path
 from mlops import tracking
 
@@ -62,15 +75,47 @@ def check_source(report: dict) -> None:
                          f"{EXPECTED_SETTINGS}. Re-run the policy evaluation first.")
 
 
-def build_samples(report: dict, cases: list[dict], clauses: list[dict],
-                  clause_chars: int) -> list[dict]:
+def question(case: dict) -> str:
+    return (f"Ce sinistre est-il couvert par mon contrat {case['policy_id']} ? "
+            f"Déclaration : {case['text']}")
+
+
+def prompt_contexts(case: dict, clauses: list[dict]) -> list[str]:
+    """What the LLM received for this claim: the facts block, then one item per clause.
+
+    Every string comes out of generation.build_prompt(); nothing is formatted here.
+    """
+    claim, vision = to_inputs(case)
+    insurer, formula = agent.parse_policy_id(claim.policy_id)
+    bought = CONFIG["formulas"][formula]
+    cause = rules.detect_cause(claim.text)
+    needed = (rules.guarantees_for_cause(cause) if cause
+              else rules.guarantees_from_damages(vision.damages))
+
+    def prompt(used: list[dict]) -> str:
+        return generation.build_prompt(
+            claim.text, insurer, formula, bought, cause, agent.damages_in_french(vision),
+            needed, used, covered=any(g in bought for g in needed),
+            variant=EXPECTED_SETTINGS["prompt_variant"])
+
+    marker = "\n\nClauses du contrat :"
+    facts = prompt(clauses).split(marker)[0]
+    items = [prompt([clause]).split(marker + "\n")[1].removesuffix("\n\nRéponse :")
+             for clause in clauses]
+    return [facts, *items]
+
+
+def build_samples(report: dict, cases: list[dict], clauses: list[dict]) -> list[dict]:
     """One entry per evaluated claim: the RAGAS sample fields, plus who wrote the answer.
 
-    The claim text and the expected clauses come from the CSV, the returned ids and
-    the answer from the policy evaluation, the clause texts from clauses.jsonl.
+    The claim and the expected clauses come from the CSV, the returned ids and the
+    answer from the policy evaluation, the clause titles and texts from clauses.jsonl.
+    Answers not written by the LLM had no prompt: they get no contexts (only the
+    id-based metrics are computed on them).
     """
     cases_by_id = {case["claim_id"]: case for case in cases}
-    texts = {clause["clause_id"]: clause["text"] for clause in clauses}
+    # the index stores "title. text" (agents/policy/index.py): that is the agent's `text`
+    indexed = {c["clause_id"]: {**c, "text": f"{c['title']}. {c['text']}"} for c in clauses}
     samples = []
     for row in report["rows"]:
         claim_id = row["claim_id"]
@@ -78,15 +123,17 @@ def build_samples(report: dict, cases: list[dict], clauses: list[dict],
             raise ValueError(f"{claim_id} is in the results but not in the claims CSV")
         case = cases_by_id[claim_id]
         ids = list(row["returned_clauses"])
-        unknown = [clause_id for clause_id in ids if clause_id not in texts]
+        unknown = [clause_id for clause_id in ids if clause_id not in indexed]
         if unknown:
             raise ValueError(f"{claim_id}: clause ids not in clauses.jsonl: {unknown}")
+        written = row["generator"] == "llm"
         samples.append({
             "claim_id": claim_id,
             "generator": row["generator"],
             "sample": {
-                "user_input": case["text"],
-                "retrieved_contexts": [texts[i][:clause_chars] for i in ids],
+                "user_input": question(case),
+                "retrieved_contexts": (prompt_contexts(case, [indexed[i] for i in ids])
+                                       if written else []),
                 "retrieved_context_ids": ids,
                 "reference_context_ids": [i for i in case["expected_clauses"].split("|") if i],
                 "response": row["answer"],
@@ -102,7 +149,7 @@ def load_samples() -> tuple[dict, list[dict]]:
         cases = list(csv.DictReader(f))
     with data_path("clauses_file").open(encoding="utf-8") as f:
         clauses = [json.loads(line) for line in f if line.strip()]
-    return report, build_samples(report, cases, clauses, CONFIG["retrieval"]["clause_chars"])
+    return report, build_samples(report, cases, clauses)
 
 
 def score(samples: list[dict]) -> list[dict]:
@@ -221,7 +268,7 @@ def log_to_mlflow(report: dict) -> str | None:
         mlflow.set_tags({"eval": "ragas", "judge": JUDGE_MODEL})
         mlflow.log_params({"judge": JUDGE_MODEL, "judge_temperature": 0,
                            "embedding_model": CONFIG["embedding_model"],
-                           "clause_chars": CONFIG["retrieval"]["clause_chars"],
+                           "contexts": "generator prompt",
                            "source_run_id": report["source"]["mlflow_run_id"],
                            "n_claims": len(report["claims"])})
         metrics = {"seconds": report["seconds"]}
