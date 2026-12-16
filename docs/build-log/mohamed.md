@@ -201,6 +201,7 @@ Read the files in this order. Each line says what the file does.
 
 19. `mlops/tracking.py` — the shared MLflow helper: the four required tags (`owner`, `git_commit`, `data_version`, `sprint`) and `start_run()`.
 - `mlops/monitoring.py` — drift report (Evidently) on the claims saved in `data/uploads/`: reference set vs current set (Entry 27).
+- `mlops/evaluate_ragas.py` — RAGAS evaluation of the policy agent's answers and clauses, with a local judge (qwen2.5:7b); reads the last policy evaluation (Entry 29).
 20. `mlops/check_mlflow_connection.py` — logs one tiny run to check your `.env` credentials.
 21. `tests/` — `test_health.py`, `test_schemas.py`, `test_claims.py` (routes, agent fallback, stub safety rule, decision agent and its rules fallback), `test_pipeline_e2e.py` (HTTP → real agent code with fake model / index / LLM), `tests/policy/` (settings, chunking, index, rules, agent, evaluate), `tests/mlops/`, and the teammates' `tests/vision/`, `tests/nlp/`.
 22. `requirements*.txt` — `requirements.txt` (API + pyyaml for the decision rules), `-dev` (tests, lint, DVC, MLflow: CI), `-policy`, `-vision`, `-decision` (LangGraph), `-ui` (heavy, installed only when needed), `-docker` (runtime of the real agents, for the full image).
@@ -1887,6 +1888,68 @@ python -m mlops.monitoring
 ### Results
 
 - Not run against the real API: tests only.
+
+---
+
+## Entry 29 — RAGAS evaluation of the policy agent, local models only
+
+**Date:** 2026-12-16 · **Branch:** `feat/ragas-eval` · **Commits:** `de2b4ea`, `a88b61e`, this entry · not pushed
+**Goal:** measure the RAG part (retrieved clauses + LLM answer) with RAGAS, without any paid or online model.
+
+### Files, in order
+
+1. `mlops/evaluate_ragas.py`: builds one sample per claim from `eval_results.json`, `eval_claims.csv` and `clauses.jsonl`, scores it, saves `data/policy/ragas_results.json` and logs to MLflow. It does not run the policy agent.
+2. `requirements-ragas.txt`: ragas 0.4.4, langchain-ollama, langchain-huggingface. Not in CI, not in the Docker images.
+3. `tests/test_evaluate_ragas.py`: only the building of the samples (no LLM, no network, ragas not imported).
+4. `data/policy/.gitignore`: the two result files stay out of Git.
+
+### Concepts
+
+- **Context precision (by id):** of the clauses we returned, how many were expected. Example: 4 returned, 2 of them expected → 0.50. We always return about 4 and often only 2 are expected, so even a good retrieval scores about 0.5.
+- **Context recall (by id):** of the expected clauses, how many we returned. Example: expected AXA-015 and AXA-013, both returned → 1.00.
+- **Faithfulness:** a judge LLM cuts the answer into statements and checks each one against what the writer of the answer was given. Example: "les dommages causés par des cailloux sont exclus [AXA-022-1]" when AXA-022-1 says nothing about stones → not supported.
+- **Answer relevancy:** the judge reads only the answer and writes the question it seems to answer; the score is the similarity between that question and the real one. If the judge finds the answer evasive, the score is 0.
+- **Judge against the real prompt.** The first version gave the judge only the raw clause texts, and correct answers got faithfulness 0 ("formule TIERS" was in the prompt, not in the clauses). The contexts are now rebuilt with `generation.build_prompt()`: facts block first, then `[id] title : text[:700]`. Note that the indexed text is `"title. text"` (`index.py`).
+
+### Commands
+
+```
+pip install -r requirements-ragas.txt
+python -m agents.policy.evaluate             # writes eval_results.json (about 7 min)
+python -m mlops.evaluate_ragas --limit 3     # trial, not logged (about 5 min)
+python -m mlops.evaluate_ragas               # full run (about 24 min, GPU)
+```
+
+To keep langgraph and langchain-core at their current versions when installing in the existing venv, install with a pip constraints file (`-c`).
+
+### Results
+
+Policy evaluation re-run first: `eval_results.json` still held the run of entry 23 (`af0010a7`), whose prompt was reverted.
+
+| | `af0010a7` (reverted prompt) | `c4248e855e93483e9e2012d930f0743a` (current) |
+|---|---|---|
+| coverage_accuracy | 96.7 % | 96.7 % |
+| clause_hit_at_4 | 80.0 % | 80.0 % |
+| llm_invented_citation | 0 % | 0 % |
+| llm_format_ok | 100 % | 100 % |
+| llm_seconds_mean | 11.9 s | 15.1 s |
+
+RAGAS on `c4248e85`: MLflow run **`6aeb1f8fa4eb4b93820f370477e8b8c0`**, 1406 s, judge qwen2.5:7b at temperature 0.
+
+| Metric | Mean | Claims |
+|---|---|---|
+| id_based_context_precision | 0.362 | 23 (2 more returned no clause: precision undefined) |
+| id_based_context_recall | 0.690 | 25 |
+| faithfulness | 0.745 | 18 (12 answers written by the rules skipped, 0 templates) |
+| answer_relevancy | 0.433 | 18 (3 of them scored 0: judged evasive) |
+
+Faithfulness by formula: **TR 0.92** (13 answers), **TIERS 0.28** (5 answers). The four lowest are all TIERS (E24 0.00, E17 0.25, E04 0.33, E10 0.33): the model invents an exclusion or a reason instead of saying that TIERS does not include the guarantee. Same weakness as read by hand in entry 22.
+
+### Limits
+
+- The prompt contains the rules' decision, so "Décision : (NON) COUVERT" is supported by construction.
+- The judge is a 7B model, the same one that wrote the answers. It makes mistakes in both directions: on E10 it says TIERS includes theft cover (false), on E24 it rejects the true statement that TIERS does not cover the damage.
+- The prompt is rebuilt with the current code and config. After any prompt change, re-run the policy evaluation before RAGAS: the script checks the model and the variant name, it cannot see that the wording changed.
 
 ---
 

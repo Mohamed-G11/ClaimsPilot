@@ -44,3 +44,9 @@ Done: drift monitoring script (Evidently) on the saved claims, with tests (`pyth
 Metrics: none yet, no report run (no saved claim; no MLflow run).
 Blocked by: no saved claims.
 Next: send the end-to-end claims through `/claims/upload`, then run the first report.
+
+## 2026-12-16 — Sprint 4
+Done: RAGAS evaluation of the policy agent with local models (`python -m mlops.evaluate_ragas`), run on a fresh policy evaluation with the current prompt.
+Metrics: context precision 0.36 (23 claims), context recall 0.69 (25), faithfulness 0.75 (18), answer relevancy 0.43 (18). MLflow `6aeb1f8fa4eb4b93820f370477e8b8c0` (policy run `c4248e855e93483e9e2012d930f0743a`). Details: build log entry 29.
+Blocked by: nothing.
+Next: open the PR for `feat/ragas-eval`; decide whether to fix the TIERS explanations (faithfulness 0.28 against 0.92 for TR).
